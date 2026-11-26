@@ -1,10 +1,27 @@
-// Halaman pengaturan: jenis latihan, aksara, kelompok huruf, mode, dan jumlah.
+// Halaman pengaturan: jenis latihan, aksara, kelompok huruf, mode/arah quiz, jumlah, dan backup progress.
 
 import { KANA_GROUPS, CATEGORIES, GROUP_IDS, groupSample, getKanaPool } from '../data/kana.js';
-import { PRACTICES, SCRIPTS, MODES, COUNTS, WORD_COUNT_HINT, findOption } from '../config.js';
+import {
+  PRACTICES,
+  SCRIPTS,
+  MODES,
+  QUIZ_DIRECTIONS,
+  COUNTS,
+  WORD_COUNT_HINT,
+  QUIZ_COUNT_HINT,
+  findOption,
+} from '../config.js';
 import { getAvailableWords, suggestGroups, LOW_WORD_THRESHOLD } from '../words.js';
+import { loadStats, buildProgressBackup, importProgressBackup } from '../stats.js';
+import { showToast } from '../ui/toast.js';
 
-const OPTIONS = { practice: PRACTICES, script: SCRIPTS, mode: MODES, count: COUNTS };
+const OPTIONS = {
+  practice: PRACTICES,
+  script: SCRIPTS,
+  mode: MODES,
+  quizDirection: QUIZ_DIRECTIONS,
+  count: COUNTS,
+};
 
 function segmentedButtons(options) {
   return options
@@ -53,9 +70,9 @@ function wordNotice(state, available) {
 }
 
 /**
- * @param {{root: HTMLElement, onChange: (patch: object) => void, onStart: () => void}} deps
+ * @param {{root: HTMLElement, onChange: (patch: object) => void, onStart: () => void, onImport?: (prefs: object|null) => void}} deps
  */
-export function createSetupView({ root, onChange, onStart }) {
+export function createSetupView({ root, onChange, onStart, onImport }) {
   const $ = (sel) => root.querySelector(sel);
   const segments = Object.fromEntries(Object.keys(OPTIONS).map((k) => [k, $(`[data-setting="${k}"]`)]));
   const groupList = $('#group-list');
@@ -64,16 +81,64 @@ export function createSetupView({ root, onChange, onStart }) {
   const practiceHint = $('#practice-hint');
   const modeSection = $('#mode-section');
   const modeHint = $('#mode-hint');
+  const quizDirSection = $('#quiz-direction-section');
+  const quizDirHint = $('#quiz-direction-hint');
   const countHint = $('#count-hint');
   const notice = $('#word-notice');
+  const backupStatus = $('#backup-status');
+  const importInput = $('#import-progress-input');
 
-  for (const [key, el] of Object.entries(segments)) el.innerHTML = segmentedButtons(OPTIONS[key]);
+  for (const [key, el] of Object.entries(segments)) {
+    if (el) el.innerHTML = segmentedButtons(OPTIONS[key]);
+  }
   groupList.innerHTML = groupChips();
 
   let state = null;
   let canStart = false;
 
   const setGroups = (set) => onChange({ groups: GROUP_IDS.filter((g) => set.has(g)) });
+
+  function updateBackupStatus() {
+    if (!backupStatus) return;
+    const count = Object.keys(loadStats().items).length;
+    backupStatus.textContent = count
+      ? `${count} huruf punya statistik tersimpan lokal.`
+      : 'Belum ada statistik latihan yang tersimpan.';
+  }
+
+  function exportJson() {
+    const data = buildProgressBackup(state);
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const date = new Date().toISOString().slice(0, 10);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `kana-reader-progress-${date}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('Progress berhasil diekspor (JSON)');
+  }
+
+  if (importInput) {
+    importInput.addEventListener('change', async () => {
+      const file = importInput.files?.[0];
+      importInput.value = '';
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const result = importProgressBackup(text);
+        if (!result.ok) {
+          showToast(`Gagal import: ${result.error}`);
+          return;
+        }
+        updateBackupStatus();
+        if (onImport) onImport(result.prefs);
+        showToast(`Progress berhasil dimuat (${result.itemCount} huruf)`);
+      } catch {
+        showToast('Gagal membaca file backup');
+      }
+    });
+  }
 
   root.addEventListener('click', (e) => {
     const segBtn = e.target.closest('[data-setting] [data-value]');
@@ -103,13 +168,17 @@ export function createSetupView({ root, onChange, onStart }) {
     if (action === 'select-all') onChange({ groups: [...GROUP_IDS] });
     else if (action === 'clear-groups') onChange({ groups: [] });
     else if (action === 'start' && canStart) onStart();
+    else if (action === 'export-progress') exportJson();
+    else if (action === 'import-progress') importInput?.click();
   });
 
   function update(next) {
     state = next;
     const isWord = state.practice === 'word';
+    const isQuiz = state.practice === 'quiz';
 
     for (const [key, el] of Object.entries(segments)) {
+      if (!el) continue;
       el.querySelectorAll('[data-value]').forEach((btn) => {
         btn.setAttribute('aria-pressed', String(btn.dataset.value === String(state[key])));
       });
@@ -122,10 +191,15 @@ export function createSetupView({ root, onChange, onStart }) {
     });
 
     practiceHint.textContent = findOption(PRACTICES, state.practice).hint;
-    modeSection.hidden = isWord;
+    modeSection.hidden = isWord || isQuiz;
+    if (quizDirSection) quizDirSection.hidden = !isQuiz;
+
     const mode = findOption(MODES, state.mode);
     modeHint.textContent = mode.hint;
-    countHint.textContent = isWord ? WORD_COUNT_HINT : mode.countHint;
+    if (quizDirHint) {
+      quizDirHint.textContent = findOption(QUIZ_DIRECTIONS, state.quizDirection).hint;
+    }
+    countHint.textContent = isWord ? WORD_COUNT_HINT : isQuiz ? QUIZ_COUNT_HINT : mode.countHint;
 
     const groupsText = `${state.groups.length} kelompok`;
     if (isWord) {
@@ -141,7 +215,9 @@ export function createSetupView({ root, onChange, onStart }) {
       summary.textContent = state.groups.length ? `${groupsText} · ${total} huruf` : 'Pilih minimal satu kelompok';
       canStart = total > 0;
     }
+    startBtn.textContent = isQuiz ? 'Mulai quiz' : 'Mulai latihan';
     startBtn.disabled = !canStart;
+    updateBackupStatus();
   }
 
   return { update };

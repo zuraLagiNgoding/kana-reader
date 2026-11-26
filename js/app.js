@@ -3,11 +3,17 @@
 import { loadPrefs, savePrefs } from './storage.js';
 import { createSetupView } from './views/setup.js';
 import { createPracticeView } from './views/practice.js';
+import { createQuizView } from './views/quiz.js';
+import { createChartView } from './views/chart.js';
 
 const PRACTICE_HASH = '#latihan';
+const QUIZ_HASH = '#quiz';
+const CHART_HASH = '#tabel';
 
 const setupRoot = document.getElementById('view-setup');
 const practiceRoot = document.getElementById('view-practice');
+const quizRoot = document.getElementById('view-quiz');
+const chartRoot = document.getElementById('view-chart');
 
 let state = loadPrefs();
 
@@ -17,45 +23,101 @@ function setState(patch) {
   setup.update(state);
 }
 
+/** Kembali lewat riwayat agar tombol Back browser/HP konsisten. */
+function goBack() {
+  if (history.state?.view) history.back();
+  else showSetup();
+}
+
+function openPractice() {
+  history.pushState({ view: 'practice' }, '', PRACTICE_HASH);
+  showPractice();
+}
+
+function openQuiz() {
+  history.pushState({ view: 'quiz' }, '', QUIZ_HASH);
+  showQuiz();
+}
+
 const setup = createSetupView({
   root: setupRoot,
   onChange: setState,
-  onStart: () => {
-    history.pushState({ view: 'practice' }, '', PRACTICE_HASH);
-    showPractice();
+  onStart: () => (state.practice === 'quiz' ? openQuiz() : openPractice()),
+  onImport: (importedPrefs) => {
+    if (importedPrefs) setState(importedPrefs);
+    else setup.update(state);
   },
 });
 
-const practice = createPracticeView({
-  root: practiceRoot,
-  onBack: () => {
-    // Kembali lewat riwayat agar tombol Back browser/HP konsisten.
-    if (history.state?.view === 'practice') history.back();
-    else showSetup();
-  },
-  onPrefChange: setState,
+setupRoot.querySelector('[data-action="open-chart"]').addEventListener('click', () => {
+  history.pushState({ view: 'chart' }, '', CHART_HASH);
+  showChart();
 });
+
+const practice = createPracticeView({ root: practiceRoot, onBack: goBack, onPrefChange: setState });
+const quiz = createQuizView({ root: quizRoot, onBack: goBack });
+
+const chart = createChartView({
+  root: chartRoot,
+  onBack: goBack,
+  onPractice: (patch) => {
+    setState(patch);
+    openPractice();
+  },
+  onQuiz: (patch) => {
+    setState(patch);
+    openQuiz();
+  },
+});
+
+function showOnly(root) {
+  for (const r of [setupRoot, practiceRoot, quizRoot, chartRoot]) r.hidden = r !== root;
+  window.scrollTo(0, 0);
+}
 
 function showPractice() {
   if (!state.groups.length) return showSetup();
-  setupRoot.hidden = true;
-  practiceRoot.hidden = false;
+  quiz.stop();
+  chart.stop();
+  showOnly(practiceRoot);
   practice.start(state);
-  window.scrollTo(0, 0);
+}
+
+function showQuiz() {
+  if (!state.groups.length) return showSetup();
+  practice.stop();
+  chart.stop();
+  showOnly(quizRoot);
+  quiz.start(state);
+}
+
+function showChart() {
+  practice.stop();
+  quiz.stop();
+  showOnly(chartRoot);
+  chart.start(state);
 }
 
 function showSetup() {
   practice.stop();
-  practiceRoot.hidden = true;
-  setupRoot.hidden = false;
-  if (location.hash === PRACTICE_HASH) history.replaceState(null, '', location.pathname + location.search);
+  quiz.stop();
+  chart.stop();
+  showOnly(setupRoot);
+  setup.update(state);
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
 }
 
 window.addEventListener('popstate', () => {
   if (location.hash === PRACTICE_HASH && state.groups.length) showPractice();
+  else if (location.hash === QUIZ_HASH && state.groups.length) showQuiz();
+  else if (location.hash === CHART_HASH) showChart();
   else showSetup();
 });
 
 // ---------- Init ----------
 setup.update(state);
-showSetup();
+// Dibuka langsung di #tabel / #quiz / #latihan: tanpa history.state, tombol Kembali menuju pengaturan.
+if (location.hash === CHART_HASH) showChart();
+else if (location.hash === QUIZ_HASH && state.groups.length) showQuiz();
+else if (location.hash === PRACTICE_HASH && state.groups.length) showPractice();
+else showSetup();

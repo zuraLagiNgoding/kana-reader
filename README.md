@@ -18,7 +18,7 @@ Lalu buka <http://localhost:8000>.
 
 ## Fitur
 
-Ada dua jenis latihan: **Huruf** (Character Practice) dan **Kata** (Word Practice).
+Ada tiga jenis latihan: **Huruf** (Character Practice), **Kata** (Word Practice), dan **Quiz** (Active Recall).
 
 ### Latihan Huruf
 
@@ -44,9 +44,30 @@ Ada dua jenis latihan: **Huruf** (Character Practice) dan **Kata** (Word Practic
 - Bila kosakata untuk kelompok terpilih sedikit (< 10), halaman pengaturan memberi tahu dan menyarankan kelompok yang paling banyak menambah kata (bisa diklik langsung).
 - Klik kata untuk mendengar pelafalannya. Romaji dan arti disembunyikan secara default, masing-masing punya tombol sendiri.
 
-### Preferensi
+### Mode Quiz
 
-Jenis latihan, aksara, kelompok, mode, jumlah, romaji, dan arti disimpan di LocalStorage.
+- Tiga arah soal (bisa dipilih *Campuran* atau satu arah saja):
+  - *Ketik* — lihat huruf, ketik romajinya (menerima variasi Hepburn & Kunrei: `shi/si`, `chi/ti`, `tsu/tu`, `fu/hu`, `ji/zi`, `wo/o`).
+  - *Pilih* — lihat romaji, pilih huruf dari 4 opsi.
+  - *Audio* — dengar pelafalan, pilih huruf dari 4 opsi.
+- Opsi pengecoh memprioritaskan huruf yang mirip bentuk/bunyinya (シ/ツ, ソ/ン, ぬ/め, ね/れ/わ, る/ろ, さ/ち, は/ほ, dll.) dan huruf dari kelompok terpilih.
+- Feedback langsung: benar → hijau & lanjut otomatis; salah → tampilkan jawaban, putar audio, tekan Enter untuk lanjut.
+- Akhir sesi menampilkan skor, waktu rata-rata per soal, daftar huruf yang salah (bisa diklik untuk mendengar), serta tombol **Ulangi yang salah**.
+- Statistik per huruf (benar, salah, waktu jawab, terakhir dilihat) disimpan di LocalStorage terpisah (`kana-reader.stats.v1`). Huruf yang sering salah atau lambat dijawab muncul lebih sering (weighted random).
+
+### Tabel
+
+Tombol **Tabel** di halaman pengaturan (atau buka `#tabel`) menampilkan chart Hiragana, Katakana, dan 95 kanji dasar (setara N5, dikelompokkan per tema).
+
+- Klik huruf untuk mendengar pelafalannya (kanji memakai suara perangkat bila tersedia).
+- Warna halus per sel menampilkan tingkat penguasaan berdasarkan statistik Quiz (*Belum / Lemah / Belajar / Kuat*).
+- Klik label baris (mis. **TA**) untuk **Mode Fokus**: baris itu tampil besar, bisa diputar semua, diacak, dan berpindah baris dengan ← →. Tersedia tombol *Latihan baris ini* dan *Quiz baris ini*.
+- Toggle Romaji / Bacaan / Arti untuk menguji hafalan.
+
+### Preferensi & Backup Progress
+
+- Jenis latihan, aksara, kelompok, mode/arah quiz, jumlah, romaji, dan arti disimpan di LocalStorage (`kana-reader.prefs.v1`).
+- Tersedia tombol **Export JSON** dan **Import JSON** di halaman pengaturan untuk mencadangkan atau memulihkan progress belajar.
 
 ## Audio
 
@@ -83,16 +104,23 @@ js/
   app.js              Entry point: state, navigasi, wiring modul
   config.js           Opsi mode/jumlah/script + default preferensi
   storage.js          Load/save preferensi (LocalStorage, tervalidasi)
+  stats.js            Statistik per huruf, bobot weighted random, backup JSON
+  quiz.js             Logika murni Mode Quiz (soal, pengecoh, cek romaji, ringkasan)
   audio/index.js      Fasad audio: file bawaan → suara perangkat → pesan fallback
   audio/player.js     Pemutar file audio (Web Audio API, potong hening, urutan suku kata)
   audio/speech.js     Cadangan Web Speech API (ja-JP)
   randomizer.js       shuffle, sample, pickOne, makeCombinations (generik)
   data/kana.js        Data kelompok Kana + helper (getKanaPool, joinRomaji)
+  data/confusables.js Daftar huruf mirip bentuk/bunyi + variasi romaji Hepburn/Kunrei
   data/words.js       Database kosakata (kana, romaji, arti, kategori)
+  data/kanji.js       Kanji dasar per baris tema (arti, onyomi, kunyomi)
   words.js            Logic Word Practice: filter kata per kelompok, saran kelompok
-  views/setup.js      Halaman pengaturan
+  views/setup.js      Halaman pengaturan & backup progress
   views/practice.js   Halaman latihan (Grid / Single / Kombinasi / Kata)
+  views/quiz.js       Halaman Quiz (ketik romaji, pilih huruf, audio, ringkasan)
+  views/chart.js      Halaman tabel Hiragana / Katakana / Kanji + Mode Fokus per baris
   ui/toast.js         Notifikasi singkat
+tests/                Unit test (`node --test`)
 ```
 
 Menambah kelompok baru (mis. yōon きゃ/キャ): tambahkan entri di `KANA_GROUPS` dan, bila perlu, kategori baru di `CATEGORIES` pada `js/data/kana.js`. UI akan otomatis menampilkannya.
